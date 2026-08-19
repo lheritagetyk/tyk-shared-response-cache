@@ -150,23 +150,56 @@ Tyk Classic equivalent: `custom_middleware.driver: "goplugin"` with the function
 
 ## Verify
 
-**Sharing** — the authoritative test. Two *different* keys, then count Redis entries:
-
 ```bash
-redis-cli --scan --pattern 'cache-*' | xargs -r redis-cli del
-curl -sD- -o /dev/null "$URL" -H "Authorization: $KEY_A" | grep -i x-tyk-cached   # (no header)
-curl -sD- -o /dev/null "$URL" -H "Authorization: $KEY_B" | grep -i x-tyk-cached   # X-Tyk-Cached-Response: 1
-redis-cli --scan --pattern 'cache-*'
+./test-shared-cache.sh <URL> <KEY_A> <KEY_B>
 ```
 
-Expect **one** entry, containing the constant `shared-response-cache` rather than either key.
+`URL` is any cacheable GET endpoint on an API with the plugin enabled. The two keys must belong to
+**different** consumers — the script refuses identical keys, because a key hitting its own cache
+entry proves nothing.
 
-> **Never use response times as the test.** If your upstream sits behind a CDN, a repeat request can
-> return fast enough with an identical body to look exactly like a Tyk cache hit while Tyk's cache is
-> still segmented per key. Count the Redis entries.
+```
+-- consumer A (first request, expect MISS) --
+   A -> MISS 200
+-- consumer B, DIFFERENT key, same URL (expect HIT) --
+   B -> HIT 200
 
-**Billing** — both consumers' quotas must decrement independently (they will), and per-consumer
-usage should appear in your portal/Dashboard export.
+-- results --
+  PASS  consumer A got a fresh response (cache was cold)
+  PASS  cache is SHARED: consumer B hit the entry warmed by consumer A
+  PASS  exactly 1 cache entry created for 2 consumers (per-key caching would create 2)
+  PASS  cache key contains the shared constant, not a consumer's token
+  PASS  consumer A billed for its request
+  PASS  consumer B billed for its request (a cache hit)
+```
+
+Exits non-zero on failure, so it doubles as a post-upgrade regression check — worth running after
+any gateway version bump, since the plugin ABI is version-locked.
+
+Optional environment, each unlocking extra assertions:
+
+| Variable | Enables | Default |
+|---|---|---|
+| `REDIS_CMD` | cache-entry count (**the authoritative check**) | `kubectl exec -n tyk tyk-redis-master-0 -- redis-cli` |
+| `GW_SECRET` | per-consumer billing assertions | unset |
+| `GW` | gateway base URL for the management API | derived from `URL` |
+
+```bash
+# Docker Compose
+REDIS_CMD="docker exec tyk-redis redis-cli" ./test-shared-cache.sh "$URL" "$KEY_A" "$KEY_B"
+```
+
+Without `REDIS_CMD` the script can't clear the cache first, so it reports those checks as SKIP
+rather than failing — consumer B's HIT still proves sharing, since with per-key caching B could
+never hit an entry warmed by A.
+
+> **Never judge a cache hit by response time.** If a CDN sits in front of your upstream, a repeat
+> request can return an identical body fast enough to look exactly like a Tyk cache hit while Tyk's
+> cache is still segmented per key. This mistake was made during development. Count the Redis
+> entries — that is what the script asserts on.
+
+Note the script **clears the gateway's response cache** when Redis is reachable, so run it on a
+test or demo environment rather than production.
 
 ## Query parameters
 
