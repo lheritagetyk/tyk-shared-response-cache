@@ -85,6 +85,8 @@ echo "-- consumer A (first request, expect MISS) --"
 ra="$(call "$KEY_A")"; echo "   A -> $ra"
 echo "-- consumer B, DIFFERENT key, same URL (expect HIT) --"
 rb="$(call "$KEY_B")"; echo "   B -> $rb"
+echo "-- consumer A again (expect HIT: A shares the same entry, not a private one) --"
+ra2="$(call "$KEY_A")"; echo "   A -> $ra2"
 echo
 echo "-- results --"
 
@@ -106,6 +108,12 @@ case "$rb" in
   MISS\ 200) bad "cache NOT shared: consumer B missed. Check the plugin is loaded and that
                  pluginConfig.driver is set to \"goplugin\"" ;;
   *)         bad "consumer B request failed: $rb" ;;
+esac
+
+case "$ra2" in
+  HIT\ 200)  ok "consumer A also serves from the shared entry on its next request" ;;
+  MISS\ 200) bad "consumer A missed on its second request — cache not being written?" ;;
+  *)         bad "consumer A second request failed: $ra2" ;;
 esac
 
 if [ $redis_ok -eq 1 ]; then
@@ -130,8 +138,8 @@ fi
 
 if [ -n "$qa0" ] && [ -n "$qb0" ]; then
   ua=$(( qa0 - $(quota "$KEY_A") )); ub=$(( qb0 - $(quota "$KEY_B") ))
-  [ "$ua" -eq 1 ] && ok "consumer A billed for its request"                   || bad "consumer A quota moved by $ua, expected 1"
-  [ "$ub" -eq 1 ] && ok "consumer B billed for its request (a cache hit)"     || bad "consumer B quota moved by $ub, expected 1"
+  [ "$ua" -eq 2 ] && ok "consumer A billed for both its requests (1 miss + 1 hit)" || bad "consumer A quota moved by $ua, expected 2"
+  [ "$ub" -eq 1 ] && ok "consumer B billed for its request (a cache hit)"          || bad "consumer B quota moved by $ub, expected 1"
 else
   note "per-consumer billing (set GW_SECRET to enable)"
 fi

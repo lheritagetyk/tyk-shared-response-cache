@@ -163,13 +163,16 @@ entry proves nothing.
    A -> MISS 200
 -- consumer B, DIFFERENT key, same URL (expect HIT) --
    B -> HIT 200
+-- consumer A again (expect HIT: A shares the same entry, not a private one) --
+   A -> HIT 200
 
 -- results --
   PASS  consumer A got a fresh response (cache was cold)
   PASS  cache is SHARED: consumer B hit the entry warmed by consumer A
+  PASS  consumer A also serves from the shared entry on its next request
   PASS  exactly 1 cache entry created for 2 consumers (per-key caching would create 2)
   PASS  cache key contains the shared constant, not a consumer's token
-  PASS  consumer A billed for its request
+  PASS  consumer A billed for both its requests (1 miss + 1 hit)
   PASS  consumer B billed for its request (a cache hit)
 ```
 
