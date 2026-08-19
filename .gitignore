@@ -1,0 +1,2 @@
+# Compiled plugins: 40MB binaries, rebuilt per gateway version + architecture
+*.so
